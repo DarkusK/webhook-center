@@ -10,6 +10,10 @@ export function configureApp(app: NestExpressApplication): void {
   app.setGlobalPrefix('api', {
     exclude: [{ path: 'hooks/:token', method: RequestMethod.ALL }],
   })
+  app.useBodyParser('raw', {
+    limit: BODY_LIMIT,
+    type: (request) => request.url?.startsWith('/hooks/') ?? false,
+  })
   app.useBodyParser('json', {
     limit: BODY_LIMIT,
   })
@@ -17,10 +21,7 @@ export function configureApp(app: NestExpressApplication): void {
     limit: BODY_LIMIT,
     extended: true,
   })
-  app.useBodyParser('raw', {
-    limit: BODY_LIMIT,
-    type: '*/*',
-  })
+
   app.use(cookieParser())
   app.useGlobalPipes(
     new ValidationPipe({
