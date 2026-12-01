@@ -60,7 +60,10 @@ model WebhookEvent {
   path           String
   rawQuery       String          @default("")
   headers        Json
+  contentType    String?
+  sourceIp       String?
   rawBody        Bytes
+  bodyText       String?
   bodySizeBytes  Int
   receivedAt     DateTime        @default(now())
   endpoint       WebhookEndpoint @relation(fields: [endpointId], references: [id], onDelete: Cascade)
