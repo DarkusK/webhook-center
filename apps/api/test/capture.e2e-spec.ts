@@ -9,6 +9,7 @@ import request from 'supertest'
 const CAPTURE_TOKEN = 'test-capture-token'
 const MAX_BODY_SIZE_BYTES = 1024 * 1024
 const oversizedBody = 'a'.repeat(MAX_BODY_SIZE_BYTES + 1)
+const maxSizedBody = 'b'.repeat(MAX_BODY_SIZE_BYTES)
 function capturePath(token: string): string {
   return `/hooks/${token}`
 }
@@ -72,24 +73,34 @@ describe('Public webhook capture', () => {
     })
   })
 
-  it.each(supportedRequests)('accepts a public $method request', async ({ send }) => {
+  it.each(supportedRequests)('accepts a public $method request', async ({ send, method }) => {
     const response = await send()
     expect(response.status).toBe(200)
     expect(response.body).toEqual({ received: true })
+    const event = await prisma.webhookEvent.findFirstOrThrow()
+    expect(event.method).toBe(method)
+    const eventCount = await prisma.webhookEvent.count()
+    expect(eventCount).toBe(1)
   })
   it('returns 404 for an unknown token', async () => {
     const response = await request(app.getHttpServer()).get(capturePath('unknown-token'))
     expect(response.status).toBe(404)
+    const eventCount = await prisma.webhookEvent.count()
+    expect(eventCount).toBe(0)
   })
   it('returns 404 for a deleted endpoint', async () => {
     await prisma.webhookEndpoint.delete({ where: { captureToken: CAPTURE_TOKEN } })
     const response = await request(app.getHttpServer()).get(capturePath(CAPTURE_TOKEN))
     expect(response.status).toBe(404)
+    const eventCount = await prisma.webhookEvent.count()
+    expect(eventCount).toBe(0)
   })
   it('returns 405 and Allow header for an unsupported method', async () => {
     const response = await request(app.getHttpServer()).head(capturePath(CAPTURE_TOKEN))
     expect(response.status).toBe(405)
     expect(response.headers.allow).toBe('GET, POST, PUT, PATCH, DELETE')
+    const eventCount = await prisma.webhookEvent.count()
+    expect(eventCount).toBe(0)
   })
   it('rejects a request body larger than 1 MiB without storing an event', async () => {
     const response = await request(app.getHttpServer())
@@ -100,6 +111,17 @@ describe('Public webhook capture', () => {
     expect(response.body.message).toBe('Payload too large')
     const eventCount = await prisma.webhookEvent.count()
     expect(eventCount).toBe(0)
+  })
+  it('accepts a request body of exactly 1 MiB', async () => {
+    const response = await request(app.getHttpServer())
+      .post(capturePath(CAPTURE_TOKEN))
+      .set('Content-Type', 'text/plain')
+      .send(maxSizedBody)
+    expect(response.status).toBe(200)
+    const event = await prisma.webhookEvent.findFirstOrThrow()
+    const eventCount = await prisma.webhookEvent.count()
+    expect(eventCount).toBe(1)
+    expect(event.bodySizeBytes).toBe(MAX_BODY_SIZE_BYTES)
   })
   it('stores exact JSON bytes and request metadata', async () => {
     const rawJson = `{
@@ -151,7 +173,7 @@ describe('Public webhook capture', () => {
     expect(event.bodySizeBytes).toBe(Buffer.byteLength(invalidJson))
   })
 
-  it('stores empty body ', async () => {
+  it('stores empty body', async () => {
     const response = await request(app.getHttpServer()).post(capturePath(CAPTURE_TOKEN))
     expect(response.status).toBe(200)
     const event = await prisma.webhookEvent.findFirstOrThrow()
